@@ -119,3 +119,83 @@ func TestResolveFieldFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestResolveFieldTypePaths(t *testing.T) {
+	type deepRoot struct {
+		resolveRoot
+		DoublePtr **resolveChild
+	}
+
+	root := Type[resolveRoot]()
+	for _, tc := range []struct {
+		name      string
+		root      *TypeInterrogator
+		index     []int
+		wantType  reflect.Type
+		wantNames []string
+	}{
+		{"direct field", root, []int{0}, reflect.TypeFor[string](), []string{"Ignored"}},
+		{"embedded promoted field", root, []int{1, 0}, reflect.TypeFor[int](), []string{"resolveEmbedded", "Promoted"}},
+		{"nested struct field", root, []int{2, 0}, reflect.TypeFor[int](), []string{"Child", "Value"}},
+		{"terminal pointer preserved", root, []int{3}, reflect.TypeFor[*resolveChild](), []string{"Ptr"}},
+		{"intermediate pointer dereferenced", root, []int{3, 0}, reflect.TypeFor[int](), []string{"Ptr", "Value"}},
+		{"unexported field resolved statically", root, []int{4}, reflect.TypeFor[int](), []string{"private"}},
+		{"multi-level embedded and pointer", Type[deepRoot](), []int{0, 3, 0}, reflect.TypeFor[int](), []string{"resolveRoot", "Ptr", "Value"}},
+		{"terminal double pointer preserved", Type[deepRoot](), []int{1}, reflect.TypeFor[**resolveChild](), []string{"DoublePtr"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := append([]int(nil), tc.index...)
+			resolved, check := ResolveFieldType(tc.root, tc.index)
+			if !check.OK() {
+				t.Fatalf("ResolveFieldType(%v) failed: %s", tc.index, check.Why())
+			}
+			if resolved.Type == nil || resolved.Type.CapturedType() != tc.wantType {
+				t.Fatalf("Type = %v, want %v", resolved.Type, tc.wantType)
+			}
+			if !reflect.DeepEqual(resolved.Names, tc.wantNames) {
+				t.Fatalf("Names = %v, want %v", resolved.Names, tc.wantNames)
+			}
+			if !reflect.DeepEqual(tc.index, before) {
+				t.Fatal("index modified")
+			}
+		})
+	}
+}
+
+func TestResolveFieldTypeFailures(t *testing.T) {
+	type doublePtrRoot struct {
+		DoublePtr **resolveChild
+	}
+
+	for _, badRoot := range []*TypeInterrogator{
+		nil,
+		{},
+		TypeReflection(nil),
+		Type[*resolveRoot](),
+		Type[int](),
+		{TypeInspector: inspect.CaptureType(reflect.TypeFor[resolveRoot]())},
+		{TypeInspector: inspect.CaptureType(reflect.TypeFor[int]()), typ: reflect.TypeFor[resolveRoot]()},
+	} {
+		resolved, check := ResolveFieldType(badRoot, []int{0})
+		if check.OK() || check.Code != ValueTypeMismatchCode || resolved.Type != nil || resolved.Names != nil {
+			t.Fatalf("bad root %v: got (%v, %v)", badRoot, resolved, check)
+		}
+	}
+
+	root := Type[resolveRoot]()
+	for _, path := range [][]int{nil, {}, {-1}, {99}, {0, 0}, {2, -1}, {2, 99}, {3, 0, 0}} {
+		before := append([]int(nil), path...)
+		resolved, check := ResolveFieldType(root, path)
+		if check.OK() || check.Code != FieldPathInvalidCode || resolved.Type != nil || resolved.Names != nil {
+			t.Fatalf("bad path %v: got (%v, %v)", path, resolved, check)
+		}
+		if !reflect.DeepEqual(before, append([]int(nil), path...)) {
+			t.Fatal("path modified")
+		}
+	}
+
+	// Double-pointer intermediate is not valid Go field-index traversal.
+	if resolved, check := ResolveFieldType(Type[doublePtrRoot](), []int{0, 0}); check.OK() || check.Code != FieldPathInvalidCode || resolved.Type != nil {
+		t.Fatalf("double pointer intermediate accepted: (%v, %v)", resolved, check)
+	}
+}
