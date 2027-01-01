@@ -21,9 +21,49 @@ func CaptureType(typ reflect.Type) *TypeInspector {
 	return typeInspector
 }
 
-// CapturedType returns the reflected type held by the inspector.
+// CapturedType returns the reflected type held by the inspector, or nil if the
+// inspector itself is nil.
 func (i *TypeInspector) CapturedType() reflect.Type {
+	if i == nil {
+		return nil
+	}
 	return i.typ
+}
+
+const (
+	TypeIsNilCode        logic.CheckCode = "type_is_nil"
+	TypePointerCycleCode logic.CheckCode = "type_pointer_cycle"
+)
+
+// Unwrap dereferences any leading pointer indirections and returns an inspector
+// for the underlying non-pointer type. A nil inspector, nil captured type, or
+// cyclic pointer type (such as `type P *P`) returns a failed check and no
+// inspector.
+func (i *TypeInspector) Unwrap() (*TypeInspector, logic.Check) {
+	if i == nil || i.typ == nil {
+		return nil, logic.Nope(TypeIsNilCode, "no type was captured")
+	}
+	typ := i.typ
+	if typ.Kind() != reflect.Pointer {
+		return CaptureType(typ), logic.Ok()
+	}
+	next := typ.Elem()
+	if next == typ {
+		return nil, logic.Nope(TypePointerCycleCode, fmt.Sprintf("%v is a cyclic pointer type", i.typ))
+	}
+	if next.Kind() != reflect.Pointer {
+		return CaptureType(next), logic.Ok()
+	}
+	seen := map[reflect.Type]struct{}{typ: {}}
+	typ = next
+	for typ.Kind() == reflect.Pointer {
+		if _, cycle := seen[typ]; cycle {
+			return nil, logic.Nope(TypePointerCycleCode, fmt.Sprintf("%v is a cyclic pointer type", i.typ))
+		}
+		seen[typ] = struct{}{}
+		typ = typ.Elem()
+	}
+	return CaptureType(typ), logic.Ok()
 }
 
 // SliceElement returns an inspector for the immediate element type when the

@@ -48,6 +48,23 @@ func TypeInspector(inspector *inspect.TypeInspector) *TypeInterrogator {
 	return typeInterrogator
 }
 
+// Unwrap dereferences any leading pointer indirections and returns a
+// TypeInterrogator for the underlying non-pointer type. A nil, empty, cyclic,
+// or inconsistent interrogator returns a failed check and no handle.
+func (i *TypeInterrogator) Unwrap() (*TypeInterrogator, logic.Check) {
+	if i == nil || i.TypeInspector == nil || i.typ == nil {
+		return nil, logic.Nope(inspect.TypeIsNilCode, "no type was captured")
+	}
+	if i.CapturedType() != i.typ {
+		return nil, logic.Nope(ValueTypeMismatchCode, "captured type metadata is inconsistent")
+	}
+	unwrapped, check := i.TypeInspector.Unwrap()
+	if !check.OK() {
+		return nil, check
+	}
+	return TypeInspector(unwrapped), logic.Ok()
+}
+
 // AsStruct narrows the captured type to a struct. It does not dereference
 // pointer types. A non-struct type produces a failed check and no handle.
 func (i *TypeInterrogator) AsStruct() (*StructInterrogator, logic.Check) {
