@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/qlustra/intel"
+	"github.com/qlustra/intel/capture"
 	"github.com/qlustra/intel/compile"
 	"github.com/qlustra/intel/define"
 	"github.com/qlustra/intel/logic"
@@ -138,5 +139,82 @@ func TestExpectMatchWithNestedValidation(t *testing.T) {
 				t.Fatalf("trace did not include the supplied nested branch:\n%s", trace)
 			}
 		})
+	}
+}
+
+func TestResolveClassifyAndPopulateWithoutReflect(t *testing.T) {
+	type Jobs int
+	type Nested struct {
+		Verbose *bool
+		Workers Jobs
+		Files   []string
+	}
+	type Config struct {
+		Run Nested
+	}
+
+	root := intel.CaptureType[Config]()
+
+	// Static field-path resolution + unwrap + kind helpers.
+	verboseInfo, check := capture.ResolveFieldType(root, []int{0, 0})
+	if !check.OK() {
+		t.Fatal(check.Why())
+	}
+	if strings.Join(verboseInfo.Names, ".") != "Run.Verbose" {
+		t.Fatalf("Names = %v, want [Run Verbose]", verboseInfo.Names)
+	}
+	unwrappedVerbose, check := verboseInfo.Type.Unwrap()
+	if !check.OK() || !unwrappedVerbose.IsBoolKind() {
+		t.Fatalf("Unwrap(Verbose) = (%v, %v), want bool kind", unwrappedVerbose, check)
+	}
+
+	workersInfo, check := capture.ResolveFieldType(root, []int{0, 1})
+	if !check.OK() || !workersInfo.Type.IsSignedIntKind() || workersInfo.Type.BitSize() == 0 {
+		t.Fatalf("Workers = (%v, %v), want signed int kind with non-zero BitSize", workersInfo, check)
+	}
+
+	// Live population: SetConvertible, SetInt, Clear + AppendZero + SetString.
+	defaultFiles := []string{"fallback.txt"}
+	cfg := Config{Run: Nested{Files: defaultFiles}}
+
+	workersVal, check := capture.ResolveField(&cfg, root, []int{0, 1})
+	if !check.OK() {
+		t.Fatal(check.Why())
+	}
+	if workersType, check := workersVal.Type(); !check.OK() || !workersType.IsSignedIntKind() {
+		t.Fatalf("workersVal.Type() = (%v, %v)", workersType, check)
+	}
+	if check := workersVal.SetConvertible(4); !check.OK() || cfg.Run.Workers != 4 {
+		t.Fatalf("SetConvertible(4) = %v, Workers = %d", check, cfg.Run.Workers)
+	}
+	if check := workersVal.SetInt(8); !check.OK() || cfg.Run.Workers != 8 {
+		t.Fatalf("SetInt(8) = %v, Workers = %d", check, cfg.Run.Workers)
+	}
+
+	filesVal, check := capture.ResolveField(&cfg, root, []int{0, 2})
+	if !check.OK() {
+		t.Fatal(check.Why())
+	}
+	filesSlice, check := filesVal.AsSlice()
+	if !check.OK() {
+		t.Fatal(check.Why())
+	}
+	if check := filesSlice.Clear(); !check.OK() {
+		t.Fatal(check.Why())
+	}
+	for _, name := range []string{"a.go", "b.go"} {
+		elem, check := filesSlice.AppendZero()
+		if !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if check := elem.SetString(name); !check.OK() {
+			t.Fatal(check.Why())
+		}
+	}
+	if len(cfg.Run.Files) != 2 || cfg.Run.Files[0] != "a.go" || cfg.Run.Files[1] != "b.go" {
+		t.Fatalf("Files = %#v, want [a.go b.go]", cfg.Run.Files)
+	}
+	if defaultFiles[0] != "fallback.txt" {
+		t.Fatalf("defaultFiles mutated: %#v", defaultFiles)
 	}
 }
