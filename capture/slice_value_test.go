@@ -246,7 +246,10 @@ func TestSliceRejectsInvalidInputs(t *testing.T) {
 	}
 	for n, slice := range badSlices {
 		if _, check := slice.AppendZero(); check.OK() {
-			t.Fatalf("invalid slice %d accepted", n)
+			t.Fatalf("invalid slice %d AppendZero accepted", n)
+		}
+		if check := slice.Clear(); check.OK() {
+			t.Fatalf("invalid slice %d Clear accepted", n)
 		}
 	}
 	v, _ := Value(&private)
@@ -257,4 +260,64 @@ func TestSliceRejectsInvalidInputs(t *testing.T) {
 	if number != 7 || len(private.private) != 1 || private.private[0].Number != 5 {
 		t.Fatal("invalid operation mutated input")
 	}
+}
+
+func TestSliceClearPreservesOldBackingArrayAndSupportsAppendSet(t *testing.T) {
+	t.Run("nil slice becomes empty non-nil", func(t *testing.T) {
+		var tags []string
+		v, _ := Value(&tags)
+		s, check := v.AsSlice()
+		if !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if check := s.Clear(); !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if tags == nil || len(tags) != 0 {
+			t.Fatalf("tags = %#v, want non-nil empty slice", tags)
+		}
+		elem, check := s.AppendZero()
+		if !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if check := elem.SetString("alpha"); !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if !reflect.DeepEqual(tags, []string{"alpha"}) {
+			t.Fatalf("tags = %#v, want [alpha]", tags)
+		}
+	})
+
+	t.Run("populated slice does not mutate old backing array", func(t *testing.T) {
+		type namedTags []string
+		backing := namedTags{"default-a", "default-b"}
+		live := backing
+
+		v, _ := Value(&live)
+		s, check := v.AsSlice()
+		if !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if check := s.Clear(); !check.OK() {
+			t.Fatal(check.Why())
+		}
+		if live == nil || len(live) != 0 {
+			t.Fatalf("live = %#v, want non-nil empty slice", live)
+		}
+		for _, want := range []string{"first", "second"} {
+			elem, check := s.AppendZero()
+			if !check.OK() {
+				t.Fatal(check.Why())
+			}
+			if check := elem.SetString(want); !check.OK() {
+				t.Fatal(check.Why())
+			}
+		}
+		if !reflect.DeepEqual(live, namedTags{"first", "second"}) {
+			t.Fatalf("live = %#v, want [first second]", live)
+		}
+		if !reflect.DeepEqual(backing, namedTags{"default-a", "default-b"}) {
+			t.Fatalf("old backing array mutated: %#v", backing)
+		}
+	})
 }

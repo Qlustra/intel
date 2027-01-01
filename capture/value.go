@@ -12,6 +12,7 @@ const (
 	ValueIsInvalidCode          logic.CheckCode = "value_is_invalid"
 	ValueIsNilCode              logic.CheckCode = "value_is_nil"
 	ValueTypeMismatchCode       logic.CheckCode = "value_type_mismatch"
+	ValueOverflowCode           logic.CheckCode = "value_overflow"
 	InvocationCallbackIsNilCode logic.CheckCode = "invocation_callback_is_nil"
 	InvocationPanickedCode      logic.CheckCode = "invocation_panicked"
 )

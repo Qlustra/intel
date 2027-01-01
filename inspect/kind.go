@@ -6,8 +6,74 @@ import (
 	"github.com/qlustra/intel/logic"
 )
 
+// Kind returns the reflect.Kind of the captured type, or reflect.Invalid when
+// the inspector or its captured type is nil.
 func (i *TypeInspector) Kind() reflect.Kind {
+	if i == nil || i.typ == nil {
+		return reflect.Invalid
+	}
 	return i.typ.Kind()
+}
+
+// BitSize returns the bit width for numeric kinds (signed integers, unsigned
+// integers including uintptr, floating-point, and complex numbers) and 0 for
+// all other kinds or a nil type.
+func (i *TypeInspector) BitSize() int {
+	if i == nil || i.typ == nil {
+		return 0
+	}
+	switch i.typ.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
+		reflect.Float32, reflect.Float64,
+		reflect.Complex64, reflect.Complex128:
+		return i.typ.Bits()
+	default:
+		return 0
+	}
+}
+
+// IsSignedIntKind reports whether the captured type's kind is any signed
+// integer kind (Int, Int8, Int16, Int32, or Int64).
+func (i *TypeInspector) IsSignedIntKind() bool {
+	switch i.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsUnsignedIntKind reports whether the captured type's kind is any unsigned
+// integer kind (Uint, Uint8, Uint16, Uint32, Uint64, or Uintptr).
+func (i *TypeInspector) IsUnsignedIntKind() bool {
+	switch i.Kind() {
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsFloatKind reports whether the captured type's kind is Float32 or Float64.
+func (i *TypeInspector) IsFloatKind() bool {
+	switch i.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsComplexKind reports whether the captured type's kind is Complex64 or
+// Complex128.
+func (i *TypeInspector) IsComplexKind() bool {
+	switch i.Kind() {
+	case reflect.Complex64, reflect.Complex128:
+		return true
+	default:
+		return false
+	}
 }
 
 func (i *TypeInspector) IsPrimitiveKind() bool {
